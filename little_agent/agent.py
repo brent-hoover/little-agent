@@ -5,19 +5,35 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from pathlib import Path
 from typing import Any
 
 from openai import AsyncOpenAI
 
 from .tools import REGISTRY, TOOL_SCHEMAS
 
-SYSTEM_PROMPT = (
-    "You are a helpful assistant with access to tools: get_weather, read_files, "
-    "write_files, fetch_web, and ask_advisor. Call them when they help answer the "
-    "user, then give a clear final answer based on the results."
-)
-
 MAX_STEPS = 10
+
+SOUL_PATH = Path(os.environ.get("AGENT_SOUL", Path(__file__).parent / "SOUL.md"))
+HISTORY_PATH = Path(os.environ.get("AGENT_HISTORY", "messages.jsonl"))
+
+SYSTEM_PROMPT = SOUL_PATH.read_text().strip()
+
+
+def load_messages(path: Path = HISTORY_PATH) -> list[dict[str, Any]] | None:
+    """Load conversation history from a JSONL file, or None if there is none."""
+    if not path.exists():
+        return None
+    with path.open() as f:
+        messages = [json.loads(line) for line in f if line.strip()]
+    return messages or None
+
+
+def save_messages(messages: list[dict[str, Any]], path: Path = HISTORY_PATH) -> None:
+    """Persist the full conversation history, one message per line."""
+    with path.open("w") as f:
+        for msg in messages:
+            f.write(json.dumps(msg, default=str) + "\n")
 
 
 def make_client() -> AsyncOpenAI:
@@ -59,7 +75,16 @@ async def run(
     model = os.environ.get("AGENT_MODEL", "qwen2.5:7b")
 
     if messages is None:
-        messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        messages = load_messages() or []
+
+    # Keep the persisted history but always lead with the current system prompt,
+    # so edits to SOUL.md take effect on the next turn.
+    system = {"role": "system", "content": SYSTEM_PROMPT}
+    if messages and messages[0].get("role") == "system":
+        messages[0] = system
+    else:
+        messages.insert(0, system)
+
     messages.append({"role": "user", "content": user_input})
 
     for _ in range(MAX_STEPS):
@@ -75,6 +100,7 @@ async def run(
         if not msg.tool_calls:
             if verbose and msg.content:
                 print(f"\n{msg.content}")
+            save_messages(messages)
             return messages
 
         if verbose:
@@ -97,4 +123,5 @@ async def run(
             )
 
     print("\n[reached max steps]")
+    save_messages(messages)
     return messages
