@@ -37,6 +37,28 @@ uv run little-agent
 you> what's the weather in Paris right now?
 ```
 
+## Telegram
+
+A Telegram front-end runs the same agent loop, replying in chat instead of the
+console. Get a bot token from [@BotFather](https://t.me/BotFather), set
+`TELEGRAM_BOT_TOKEN` in `.env`, then:
+
+```bash
+uv run little-agent-bot
+```
+
+In the chat, `/start` for help. Commands:
+
+- `/schedule HH:MM <prompt>` — run a prompt automatically every day at that time
+- `/jobs` — list this chat's scheduled prompts
+- `/unschedule <id>` — cancel one
+
+Times are interpreted in `SCHEDULE_TZ` (an IANA name like `America/Los_Angeles`),
+defaulting to the host's local timezone. Scheduled prompts are stored in a SQLite
+file (`SCHEDULE_DB`, default `schedules.db`) and re-registered on startup, so they
+survive restarts. Each scheduled run uses a fresh conversation, separate from the
+interactive history.
+
 ## Config (via `.env`)
 
 - `OPENAI_BASE_URL` — inference endpoint (default `http://localhost:11434/v1`)
@@ -45,6 +67,9 @@ you> what's the weather in Paris right now?
 - `YDC_API_KEY` — You.com API key for `fetch_web`
 - `ANTHROPIC_API_KEY` — Anthropic key for the `ask_advisor` escalation tool
 - `ADVISOR_MODEL` — advisor model (default `claude-opus-4-8`)
+- `TELEGRAM_BOT_TOKEN` — bot token for the Telegram front-end (`little-agent-bot`)
+- `SCHEDULE_DB` — SQLite file for scheduled prompts (default `schedules.db`)
+- `SCHEDULE_TZ` — IANA timezone for schedule times (default: host local zone)
 
 The advisor is the one component that uses a hosted model: the local qwen calls
 `ask_advisor` to escalate hard problems to Claude Opus via the Anthropic SDK.
