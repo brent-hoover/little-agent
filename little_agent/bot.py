@@ -73,9 +73,13 @@ async def _scheduled_turn(context: ContextTypes.DEFAULT_TYPE) -> None:
     await context.bot.send_message(chat_id=job.chat_id, text=_final_reply(messages))
 
 
+# Unicode colon look-alikes that mobile keyboards/autocorrect substitute for ":".
+_COLONS = str.maketrans({"：": ":", "∶": ":"})
+
+
 def _parse_time(text: str) -> datetime.time:
     """Parse 24h ``HH:MM`` into a ``TZ``-aware time, raising ValueError if invalid."""
-    hh, mm = (int(p) for p in text.split(":", 1))
+    hh, mm = (int(p) for p in text.strip().translate(_COLONS).split(":", 1))
     return datetime.time(hh, mm, tzinfo=TZ)
 
 
@@ -94,19 +98,19 @@ async def schedule(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/schedule HH:MM <prompt> — persist and register a daily agent run."""
     chat_id = update.effective_chat.id
     if len(context.args) < 2:
-        await update.message.reply_text("usage: /schedule HH:MM <prompt>")
+        await update.effective_message.reply_text("usage: /schedule HH:MM <prompt>")
         return
     time = context.args[0]
     try:
         _parse_time(time)
     except ValueError:
-        await update.message.reply_text("bad time — use 24h HH:MM, e.g. 09:00")
+        await update.effective_message.reply_text("bad time — use 24h HH:MM, e.g. 09:00")
         return
 
     prompt = " ".join(context.args[1:])
     schedule_id = await asyncio.to_thread(schedules.add, chat_id, time, prompt)
     _register(context.job_queue, chat_id, schedule_id, time, prompt)
-    await update.message.reply_text(
+    await update.effective_message.reply_text(
         f"scheduled #{schedule_id} daily at {time} {TZ_LABEL}: {prompt}"
     )
 
@@ -116,10 +120,10 @@ async def jobs(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     chat_id = update.effective_chat.id
     rows = await asyncio.to_thread(schedules.for_chat, chat_id)
     if not rows:
-        await update.message.reply_text("no scheduled prompts.")
+        await update.effective_message.reply_text("no scheduled prompts.")
         return
     lines = [f"#{r['id']} @ {r['time']} {TZ_LABEL} — {r['prompt']}" for r in rows]
-    await update.message.reply_text("\n".join(lines))
+    await update.effective_message.reply_text("\n".join(lines))
 
 
 async def unschedule(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -128,13 +132,13 @@ async def unschedule(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     try:
         schedule_id = int(context.args[0])
     except (IndexError, ValueError):
-        await update.message.reply_text("usage: /unschedule <id>")
+        await update.effective_message.reply_text("usage: /unschedule <id>")
         return
 
     removed = await asyncio.to_thread(schedules.remove, chat_id, schedule_id)
     for job in context.job_queue.get_jobs_by_name(f"{chat_id}:{schedule_id}"):
         job.schedule_removal()
-    await update.message.reply_text(
+    await update.effective_message.reply_text(
         f"cancelled #{schedule_id}." if removed else f"no scheduled prompt #{schedule_id}."
     )
 
@@ -155,7 +159,7 @@ async def agent(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     )
 
     messages = context.chat_data.get("messages")
-    messages = await run(update.message.text, messages, verbose=False)
+    messages = await run(update.effective_message.text, messages, verbose=False)
     context.chat_data["messages"] = messages
 
     await context.bot.send_message(
